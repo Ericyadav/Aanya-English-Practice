@@ -1,57 +1,65 @@
-// Netlify serverless function: proxies conversation turns to the Anthropic API.
-// Keeps ANTHROPIC_API_KEY server-side (never shipped to the browser) and avoids
-// the CORS restrictions of calling api.anthropic.com directly from client code.
-//
-// Set ANTHROPIC_API_KEY in Netlify: Site settings -> Environment variables.
-
 export async function handler(event) {
   if (event.httpMethod !== "POST") {
-    return { statusCode: 405, body: "Method Not Allowed" };
+    return {
+      statusCode: 405,
+      body: "Method Not Allowed",
+    };
   }
 
-  const apiKey = process.env.ANTHROPIC_API_KEY;
+  const apiKey = process.env.OPENAI_API_KEY;
+
   if (!apiKey) {
     return {
       statusCode: 500,
-      body: JSON.stringify({ error: "Server is missing ANTHROPIC_API_KEY. Set it in Netlify environment variables." }),
+      body: JSON.stringify({
+        error: "Missing OPENAI_API_KEY",
+      }),
     };
   }
 
-  let payload;
   try {
-    payload = JSON.parse(event.body || "{}");
-  } catch (e) {
-    return { statusCode: 400, body: JSON.stringify({ error: "Invalid JSON body" }) };
-  }
+    const payload = JSON.parse(event.body || "{}");
 
-  const { system, messages } = payload;
-  if (!Array.isArray(messages)) {
-    return { statusCode: 400, body: JSON.stringify({ error: "'messages' must be an array" }) };
-  }
+    const messages = payload.messages || [];
 
-  try {
-    const res = await fetch("https://api.anthropic.com/v1/messages", {
+    const response = await fetch("https://api.openai.com/v1/chat/completions", {
       method: "POST",
       headers: {
+        "Authorization": `Bearer ${apiKey}`,
         "Content-Type": "application/json",
-        "x-api-key": apiKey,
-        "anthropic-version": "2023-06-01",
       },
       body: JSON.stringify({
-        model: "claude-sonnet-5",
-        max_tokens: 300,
-        system,
-        messages,
+        model: "gpt-5.5-mini",
+        messages: [
+          {
+            role: "system",
+            content:
+              "You are Aanya, a friendly AI English speaking partner. Help Hindi speakers practice English. Keep replies short and natural.",
+          },
+          ...messages,
+        ],
       }),
     });
 
-    const data = await res.json();
+    const data = await response.json();
+
     return {
-      statusCode: res.status,
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(data),
+      statusCode: 200,
+      headers: {
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({
+        reply: data.choices?.[0]?.message?.content || "Please say again.",
+        hindi: "",
+        tip: null,
+      }),
     };
   } catch (err) {
-    return { statusCode: 502, body: JSON.stringify({ error: err.message }) };
+    return {
+      statusCode: 500,
+      body: JSON.stringify({
+        error: err.message,
+      }),
+    };
   }
 }
